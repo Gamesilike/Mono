@@ -547,6 +547,15 @@ class MonopolyGame {
     };
 
     try {
+      const roomCodeNow = String(window.net?.roomId || '').trim().toUpperCase();
+      if (roomCodeNow) {
+        const hudRoom = document.getElementById('hud-room-code');
+        const hostRoom = document.getElementById('host-room-id');
+        const peerStatus = document.getElementById('peer-status-text');
+        if (hudRoom) hudRoom.textContent = roomCodeNow;
+        if (hostRoom) hostRoom.value = roomCodeNow;
+        if (peerStatus) peerStatus.textContent = `P2P Room Ready (${roomCodeNow}) — Local & Multi-Tab ready`;
+      }
       const savedName = localStorage.getItem('monopoly_player_name');
       const nameInput = document.getElementById('input-player-name');
       if (savedName && nameInput && !nameInput.value) {
@@ -612,7 +621,12 @@ class MonopolyGame {
             const localHistLen = Array.isArray(this.state?.history) ? this.state.history.length : 0;
             const srvHistLen = Array.isArray(srvState.history) ? srvState.history.length : 0;
             if (!this.state.started || srvHistLen >= localHistLen) {
+              window.net.isHost = true;
               srvState.isMoving = false;
+              srvState.auction = null;
+              srvState.auctionQueue = [];
+              document.getElementById('modal-auction')?.classList.add('hidden');
+              document.getElementById('modal-own-auction')?.classList.add('hidden');
               this.state = srvState;
               this.ensureUniquePlayerColors();
               this._lastSeenRollEventId = this.state.rollEventId || 0;
@@ -673,6 +687,9 @@ class MonopolyGame {
   isAuthorizedSender(senderId, claimedPlayerId) {
     if (!claimedPlayerId) return false;
     if (senderId === window.LOCAL_HOST_SENDER) {
+      if (window.net?.everyPlayerIsHost) {
+        return !String(claimedPlayerId).startsWith('bot-');
+      }
       return claimedPlayerId === 'host' || String(claimedPlayerId).startsWith('local-');
     }
     if (typeof senderId !== 'string') return false;
@@ -878,7 +895,7 @@ class MonopolyGame {
     this.ensureUniquePlayerColors();
     this.renderLobby();
     this.renderAll();
-    if (window.net.isHost) {
+    if (window.net.isHost || window.net.everyPlayerIsHost) {
       if (this.state.gameOver) {
         this.clearHostSnapshot();
         window.net.syncState(this.state);
@@ -1060,8 +1077,8 @@ class MonopolyGame {
     this.addHistory(player.color, `${this.esc(player.name)} rolled ${d1} & ${d2}`);
     this.broadcastState();
 
-    // Wait for the 3D dice roll animation to complete (~520ms) before moving the pawn
-    const DICE_SETTLE_MS = 520;
+    // Wait for the 3D dice roll animation to complete (~760ms) before moving the pawn
+    const DICE_SETTLE_MS = 760;
     setTimeout(() => {
       if (player.bankrupt || this.state.gameOver) {
         this.state.isMoving = false;
@@ -3541,7 +3558,19 @@ class MonopolyGame {
     document.getElementById('btn-close-own-auc-x').onclick = closeOwnAuc;
     document.getElementById('btn-close-own-auc-pill').onclick = closeOwnAuc;
 
-    document.getElementById('btn-lobby-open').onclick = () => document.getElementById('modal-lobby').classList.remove('hidden');
+    const netModeSel = document.getElementById('sel-net-mode');
+    if (netModeSel) {
+      netModeSel.value = window.net.cloudEnabled ? 'cloud' : 'p2p';
+      netModeSel.onchange = async (e) => {
+        const wantCloud = e.target.value === 'cloud';
+        await window.net.setCloudEnabled(wantCloud, this.state);
+        this.renderLobby();
+      };
+    }
+    document.getElementById('btn-lobby-open').onclick = () => {
+      if (netModeSel) netModeSel.value = window.net.cloudEnabled ? 'cloud' : 'p2p';
+      document.getElementById('modal-lobby').classList.remove('hidden');
+    };
     document.getElementById('btn-end-game-all')?.addEventListener('click', () => this.openConfirmEndAllModal());
     document.getElementById('btn-exit-game')?.addEventListener('click', () => this.openConfirmExitModal());
 
